@@ -22,7 +22,10 @@ dependencies = [
 # so the training code runs on any machine without it.
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = [
+    "matplotlib>=3.10",
+    "pytest>=8.0",
+]
 
 # On Linux (the GPU machines) take torch from PyTorch's CUDA 12.8 index;
 # everywhere else (your Mac) take the normal PyPI build (CPU + Apple MPS).

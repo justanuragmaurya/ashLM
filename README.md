@@ -65,6 +65,19 @@ uv run --with modal modal run --detach modal_app.py::pretrain --args "--depth 26
 
 Re-running the pretrain command resumes from the newest complete checkpoint.
 
+## Run records (no W&B needed)
+
+Every run keeps its own plain-file record in `$ASHLM_BASE_DIR/runs/base/<tag>/`:
+`config.json` (every setting and derived number), `metrics.jsonl` (one line per step, eval,
+sample and checkpoint) and `train.log`. Each Modal job also writes its complete raw output to
+`$ASHLM_BASE_DIR/logs/`. To pull a run to your machine and chart it:
+
+```bash
+uv run --with modal modal volume get ashlm ashlm/runs/base/d26 runs/base/
+uv run --with modal modal volume get ashlm ashlm/logs runs/
+uv run python -m scripts.plot_run runs/base/d26    # writes loss.png and overview.png
+```
+
 ## Acknowledgements
 
 Written from scratch, using Andrej Karpathy's [nanochat](https://github.com/karpathy/nanochat)

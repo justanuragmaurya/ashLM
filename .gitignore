@@ -24,3 +24,6 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
+
+# --- Run records downloaded from Modal (scripts/plot_run.py reads them) ---
+runs/
