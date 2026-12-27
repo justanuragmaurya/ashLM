@@ -26,8 +26,21 @@ def is_main_process() -> bool:
     return int(os.environ.get("RANK", 0)) == 0
 
 
+_print0_file = None  # if set, print0 also appends every line here
+
+
+def mirror_print0_to(path: str | None) -> None:
+    """Also write everything print0 prints into a file (None stops). Used for each run's train.log."""
+    global _print0_file
+    if _print0_file is not None:
+        _print0_file.close()
+    _print0_file = open(path, "a", buffering=1) if path else None
+
+
 def print0(*args, **kwargs) -> None:
     """print(), but only from the main process, so 8 GPUs don't print every line 8 times."""
     if is_main_process():
         kwargs.setdefault("flush", True)
         print(*args, **kwargs)
+        if _print0_file is not None:
+            print(*args, **{**kwargs, "file": _print0_file})

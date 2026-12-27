@@ -30,6 +30,7 @@ from ashlm.dataloader import PretrainLoader
 from ashlm.evaluate import bits_per_byte, greedy_complete
 from ashlm.model import GPT, ModelConfig
 from ashlm.optim import build_optimizer
+from ashlm.runlog import RunLog
 from ashlm.tokenizer import Tokenizer
 
 H100_BF16_PEAK_FLOPS = 989e12  # dense bf16 matmul throughput of one H100 SXM, for MFU
@@ -101,11 +102,16 @@ def main():
     torch._dynamo.config.recompile_limit = 64
     d = distributed.setup()
     is_cuda = d.device.type == "cuda"
-    print0(f"world size {d.world_size} | device {d.device} | dtype {COMPUTE_DTYPE} | attention {BACKEND}")
+    base_dir = get_base_dir()
+    tag = args.model_tag or f"d{args.depth}"
+    # Our own record of the run (config.json, metrics.jsonl, train.log), started first so the log
+    # captures everything below. W&B, if enabled, is attached later as a live mirror.
+    runlog = RunLog(os.path.join(base_dir, "runs", "base", tag))
+    gpu_name = torch.cuda.get_device_name(d.device) if is_cuda else "cpu"
+    print0(f"world size {d.world_size} | device {gpu_name} | dtype {COMPUTE_DTYPE} | attention {BACKEND}")
     if is_cuda and BACKEND != "fa3" and not args.allow_sdpa:
         raise SystemExit("FlashAttention-3 did not load: training would be far slower. Fix it or pass --allow-sdpa.")
 
-    base_dir = get_base_dir()
     tokenizer = Tokenizer.load(os.path.join(base_dir, "tokenizer"))
     token_bytes = torch.tensor(tokenizer.token_byte_lengths(), dtype=torch.int64, device=d.device)
 
@@ -146,7 +152,7 @@ def main():
                                 scalar_lr=args.scalar_lr * lr_scale, weight_decay=weight_decay)
 
     # ----- resume? -----
-    checkpoint_dir = os.path.join(base_dir, "checkpoints", "base", args.model_tag or f"d{args.depth}")
+    checkpoint_dir = os.path.join(base_dir, "checkpoints", "base", tag)
     resume_step = None
     if args.resume == "auto":
         resume_step = checkpoint.latest_step(checkpoint_dir)
@@ -174,6 +180,19 @@ def main():
                                config={**vars(args), "total_batch": total_batch, "num_steps": num_steps,
                                        "weight_decay_scaled": weight_decay, "lr_scale": lr_scale})
         wandb_id = wandb_run.id
+        runlog.wandb = wandb_run
+
+    counts = model.param_counts()
+    runlog.write_config({
+        "args": vars(args), "model_config": asdict(model.config), "param_counts": counts,
+        "compute_params": n_params, "flops_per_token": flops_per_token,
+        "plan": {"total_batch": total_batch, "num_steps": num_steps, "grad_accum": grad_accum,
+                 "tokens": num_steps * total_batch, "lr_scale": lr_scale, "weight_decay": weight_decay},
+        "hardware": {"world_size": d.world_size, "device": gpu_name, "dtype": str(COMPUTE_DTYPE),
+                     "attention": BACKEND, "torch": torch.__version__},
+        "resumed_from_step": resume_step, "checkpoint_dir": checkpoint_dir, "wandb_id": wandb_id,
+    })
+    runlog.log("start", step, resumed=resume_step is not None, world_size=d.world_size, device=gpu_name)
 
     # ----- schedules: all are functions of the step, so resuming reproduces them exactly -----
     warmdown_steps = round(args.warmdown_ratio * num_steps)
@@ -211,16 +230,15 @@ def main():
         return bpb
 
     def save():
+        t_save = time.time()
         loader_states = distributed.gather_objects(loader_state)
         checkpoint.save(checkpoint_dir, step, model, optimizer, rank=d.rank, keep=args.keep_checkpoints, meta={
             "model_config": asdict(model.config), "args": vars(args), "world_size": d.world_size,
             "total_batch": total_batch, "num_steps": num_steps, "loader_states": loader_states,
             "loop": loop, "wandb_id": wandb_id})
-        print0(f"saved checkpoint at step {step}")
-
-    def log(data):
-        if wandb_run is not None:
-            wandb_run.log(data, step=step)
+        seconds = time.time() - t_save
+        print0(f"saved checkpoint at step {step} in {seconds:.1f}s")
+        runlog.log("checkpoint", step, seconds=round(seconds, 2), path=checkpoint_dir)
 
     # ----- the loop -----
     sync = torch.cuda.synchronize if is_cuda else (lambda: None)
@@ -233,10 +251,12 @@ def main():
             bpb = evaluate()
             loop["best_val_bpb"] = bpb if loop["best_val_bpb"] is None else min(loop["best_val_bpb"], bpb)
             print0(f"step {step:05d} | val bpb {bpb:.4f}")
-            log({"val/bpb": bpb})
+            runlog.log("val", step, bpb=bpb, tokens=step * total_batch, minutes=loop["train_seconds"] / 60)
         if d.is_main and args.sample_every > 0 and (last or (step > 0 and step % args.sample_every == 0)):
             for prompt in SAMPLE_PROMPTS:
-                print0("   " + greedy_complete(model, tokenizer, prompt, max_tokens=16).replace("\n", " "))
+                text = greedy_complete(model, tokenizer, prompt, max_tokens=16)
+                print0("   " + text.replace("\n", " "))
+                runlog.log("sample", step, prompt=prompt, completion=text[len(prompt):])
         out_of_time = args.time_limit_minutes > 0 and distributed.agree(
             loop["train_seconds"] - session_start_seconds > 60 * args.time_limit_minutes, d.device)
         if last or out_of_time or (step > first_step and args.save_every > 0 and step % args.save_every == 0):
@@ -281,10 +301,11 @@ def main():
         eta = (num_steps - step) * (loop["train_seconds"] - session_start_seconds) / timed_steps / 60 if timed_steps > 0 else float("nan")
         print0(f"step {step:05d}/{num_steps} | loss {smooth:.4f} | lr x{lrm:.2f} | {dt * 1000:.0f} ms | "
                f"{tok_per_sec / 1e6:.2f}M tok/s | MFU {mfu:.1f}% | eta {eta:.1f} min")
-        if step % 10 == 0:
-            log({"train/loss": smooth, "train/lr_mult": lrm, "train/mfu": mfu, "train/tok_per_sec": tok_per_sec,
-                 "train/step_ms": dt * 1000, "train/muon_momentum": momentum, "train/muon_wd": wd,
-                 "train/minutes": loop["train_seconds"] / 60})
+        # Every step goes to metrics.jsonl (~7,000 lines for d26, under 2 MB): raw and smoothed loss,
+        # schedules, speed. "tokens" counts tokens trained on after this step, for loss-vs-data plots.
+        runlog.log("train", step, loss=loss_value, loss_smooth=smooth, lr_mult=lrm, muon_momentum=momentum,
+                   muon_wd=wd, step_ms=round(dt * 1000, 1), tok_per_sec=round(tok_per_sec), mfu=round(mfu, 2),
+                   tokens=(step + 1) * total_batch, minutes=round(loop["train_seconds"] / 60, 3))
 
         step += 1
         if step == first_step + 1:
@@ -296,9 +317,13 @@ def main():
         elif step % 5000 == 0:
             gc.collect()
 
-    if is_cuda:
-        print0(f"peak memory {torch.cuda.max_memory_allocated() / 2**30:.1f} GiB")
+    peak_gib = torch.cuda.max_memory_allocated() / 2**30 if is_cuda else None
+    if peak_gib is not None:
+        print0(f"peak memory {peak_gib:.1f} GiB")
     print0(f"training time {loop['train_seconds'] / 60:.1f} min | best val bpb {loop['best_val_bpb']}")
+    runlog.log("end", step, finished=step == num_steps, train_minutes=loop["train_seconds"] / 60,
+               best_val_bpb=loop["best_val_bpb"], peak_memory_gib=peak_gib)
+    runlog.close()
     if wandb_run is not None:
         wandb_run.finish()
     distributed.cleanup()
