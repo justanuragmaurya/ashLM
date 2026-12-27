@@ -2,6 +2,13 @@
 
 import os
 
+import torch
+
+# The dtype activations and matmuls run in. bf16 on NVIDIA GPUs: half the memory and ~2x the speed of
+# fp32, with fp32's range (unlike fp16, it never needs loss scaling). fp32 everywhere else, so CPU
+# tests are exact. Weights of matrices stay fp32 either way (see model.Linear).
+COMPUTE_DTYPE = torch.bfloat16 if torch.cuda.is_available() else torch.float32
+
 
 def get_base_dir() -> str:
     """Folder for everything big: data shards, tokenizer, checkpoints.
