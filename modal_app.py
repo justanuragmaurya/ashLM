@@ -18,6 +18,7 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import modal
@@ -49,10 +50,28 @@ image = (
 )
 
 
-def run(cmd: list) -> None:
-    """Run a command in the project folder, streaming its output; raise if it fails."""
-    print("$ " + " ".join(cmd), flush=True)
-    subprocess.run(cmd, cwd=REMOTE_PROJECT, check=True)
+def run(cmd: list, job: str) -> None:
+    """Run a command in the project folder; raise if it fails.
+
+    Output is streamed live (Modal dashboard / terminal) AND copied to
+    /vol/ashlm/logs/<job>-<UTC time>.log, so the complete raw log of every job (all 8 processes,
+    warnings and crash tracebacks included) stays on our own Volume.
+    """
+    log_dir = Path(VOLUME_MOUNT) / "ashlm" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / f"{job}-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}.log"
+    print(f"$ {' '.join(cmd)}\n(full log: {log_path})", flush=True)
+    with open(log_path, "w", buffering=1) as log_file:
+        log_file.write("$ " + " ".join(cmd) + "\n")
+        proc = subprocess.Popen(cmd, cwd=REMOTE_PROJECT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, bufsize=1)
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            log_file.write(line)
+        code = proc.wait()
+        log_file.write(f"[exit code {code}]\n")
+    if code != 0:
+        raise RuntimeError(f"{job} failed with exit code {code}; see {log_path}")
 
 
 class PeriodicCommit:
@@ -88,14 +107,14 @@ class PeriodicCommit:
 def download_data(num_shards: int = 230):
     """ClimbMix shards onto the Volume. CPU only: downloading needs network, not GPUs."""
     with PeriodicCommit():
-        run([sys.executable, "-m", "scripts.download_data", "-n", str(num_shards), "-w", "16"])
+        run([sys.executable, "-m", "scripts.download_data", "-n", str(num_shards), "-w", "16"], job="download_data")
 
 
 @app.function(image=image, volumes={VOLUME_MOUNT: volume}, cpu=32, memory=65536, timeout=60 * 60)
 def train_tokenizer(max_chars: float = 2e9):
     """The 32,768-token tokenizer from 2B characters. rustbpe uses all 32 cores."""
     with PeriodicCommit():
-        run([sys.executable, "-m", "scripts.train_tokenizer", "--max-chars", str(max_chars)])
+        run([sys.executable, "-m", "scripts.train_tokenizer", "--max-chars", str(max_chars)], job="train_tokenizer")
 
 
 @app.function(
@@ -109,4 +128,4 @@ def pretrain(args: str = "--depth 26 --run d26"):
     """8xH100 pretraining: the same torchrun command as on any 8-GPU machine."""
     with PeriodicCommit():
         run([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=8",
-             "-m", "scripts.pretrain", *shlex.split(args)])
+             "-m", "scripts.pretrain", *shlex.split(args)], job="pretrain")
