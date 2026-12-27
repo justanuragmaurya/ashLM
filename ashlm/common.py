@@ -1,0 +1,26 @@
+"""Small helpers shared by every stage."""
+
+import os
+
+
+def get_base_dir() -> str:
+    """Folder for everything big: data shards, tokenizer, checkpoints.
+
+    Set ASHLM_BASE_DIR to choose it (a Modal Volume in the cloud, a local disk elsewhere).
+    Code never hard-codes a machine-specific path; it always asks this function.
+    """
+    base = os.environ.get("ASHLM_BASE_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "ashlm")
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def is_main_process() -> bool:
+    """True on the one process that should print and save. torchrun sets RANK for each GPU process."""
+    return int(os.environ.get("RANK", 0)) == 0
+
+
+def print0(*args, **kwargs) -> None:
+    """print(), but only from the main process, so 8 GPUs don't print every line 8 times."""
+    if is_main_process():
+        kwargs.setdefault("flush", True)
+        print(*args, **kwargs)
