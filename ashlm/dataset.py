@@ -79,7 +79,11 @@ def list_shards(split: str) -> list[str]:
 
 
 def iter_text_batches(
-    split: str, rank: int = 0, world_size: int = 1, start: tuple[int, int] = (0, 0)
+    split: str,
+    rank: int = 0,
+    world_size: int = 1,
+    start: tuple[int, int] = (0, 0),
+    after: tuple[int, int] | None = None,
 ) -> Iterator[tuple[list[str], tuple[int, int]]]:
     """Stream documents one Parquet row group (a block of ~1000 rows) at a time.
 
@@ -87,7 +91,9 @@ def iter_text_batches(
 
     - Multi-GPU: with world_size processes, process `rank` takes every world_size-th row group, so no
       two GPUs ever train on the same document.
-    - Resuming: pass a saved position as `start` to skip everything before it.
+    - Resuming: pass a saved position as `start` to skip everything before it, or as `after` to also
+      skip that position itself. A data loader saves the last row group it *read*, so it resumes with
+      `after`: that row group was already used, and reading it again would repeat its documents.
     """
     paths = list_shards(split)
     assert paths, f"no {split} shards in {data_dir()}; run `python -m scripts.download_data` first"
@@ -97,7 +103,7 @@ def iter_text_batches(
         for group_i in range(parquet.num_row_groups):
             mine = counter % world_size == rank
             counter += 1
-            if (shard_i, group_i) < start or not mine:
+            if not mine or (shard_i, group_i) < start or (after is not None and (shard_i, group_i) <= after):
                 continue
             texts = parquet.read_row_group(group_i, columns=["text"]).column("text").to_pylist()
             yield texts, (shard_i, group_i)
