@@ -1,7 +1,7 @@
 """Pretrain ashLM on ClimbMix.
 
     # the real run: 8 GPUs, d26, 8 tokens per parameter
-    torchrun --standalone --nproc_per_node=8 -m scripts.pretrain -- --depth 26 --run d26
+    torchrun --standalone --nproc_per_node=8 -m scripts.pretrain --depth 26 --run d26
 
     # tiny local run on a laptop CPU
     python -m scripts.pretrain --depth 2 --seq-len 128 --device-batch-size 2 --total-batch-size 512 \

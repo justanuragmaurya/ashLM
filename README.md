@@ -38,6 +38,33 @@ The training code has no cloud-specific parts: any machine with GPUs can run the
 `torchrun` commands. All data and checkpoints go under `ASHLM_BASE_DIR`
 (default `~/.cache/ashlm`).
 
+## Running
+
+Locally (tests, tiny CPU runs):
+
+```bash
+uv sync
+uv run pytest -q tests/
+```
+
+On any 8-GPU Linux machine (set `ASHLM_BASE_DIR` to a big disk):
+
+```bash
+python -m scripts.download_data -n 230
+python -m scripts.train_tokenizer
+torchrun --standalone --nproc_per_node=8 -m scripts.pretrain --depth 26 --run d26
+```
+
+On Modal (`modal_app.py` wraps the same commands; needs a Modal secret named `wandb`):
+
+```bash
+uv run --with modal modal run modal_app.py::download_data --num-shards 230
+uv run --with modal modal run modal_app.py::train_tokenizer
+uv run --with modal modal run --detach modal_app.py::pretrain --args "--depth 26 --run d26"
+```
+
+Re-running the pretrain command resumes from the newest complete checkpoint.
+
 ## Acknowledgements
 
 Written from scratch, using Andrej Karpathy's [nanochat](https://github.com/karpathy/nanochat)
