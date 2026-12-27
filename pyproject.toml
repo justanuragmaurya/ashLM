@@ -1,0 +1,35 @@
+[project]
+name = "ashlm"
+version = "0.1.0"
+description = "ashLM: a small language model trained from scratch, through pretraining, SFT and RL"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    # The deep learning framework. Pinned exactly so every machine trains with identical kernels.
+    "torch==2.9.1",
+    "numpy>=1.26",
+    # Pretraining shards are Parquet files; pyarrow reads them in streaming batches.
+    "pyarrow>=21.0",
+    # Tokenizer: rustbpe trains the BPE merges fast (Rust), tiktoken encodes text fast at training time.
+    "rustbpe>=0.1.0",
+    "tiktoken>=0.11.0",
+    # Live loss curves in the browser.
+    "wandb>=0.21",
+    # Downloads prebuilt FlashAttention-3 kernels on Linux GPUs (sliding-window attention needs it).
+    "kernels>=0.11.7; sys_platform == 'linux'",
+]
+# Note: `modal` is deliberately NOT a dependency. Only modal_app.py uses it,
+# so the training code runs on any machine without it.
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+# On Linux (the GPU machines) take torch from PyTorch's CUDA 12.8 index;
+# everywhere else (your Mac) take the normal PyPI build (CPU + Apple MPS).
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true

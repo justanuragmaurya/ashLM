@@ -1,0 +1,44 @@
+# ashLM
+
+A small language model trained from scratch by Anurag ([@oganuragmaurya](https://x.com/oganuragmaurya)):
+pretraining → supervised fine-tuning → reinforcement learning, on a single 8×H100 node.
+
+Status: work in progress (December 2026).
+
+## The model
+
+| | |
+|---|---|
+| Layers × width | 26 × 1664 (13 heads of 128) |
+| Vocab / context | 32,768 tokens / 2,048 |
+| Parameters | ~918M in matrices (the compute cost), ~1.68B including lookup tables |
+| Architecture | Pre-norm transformer: RoPE, QK-norm, ReLU² MLP, sliding-window attention, value embeddings, residual lambdas, untied embeddings, logit soft-cap |
+| Optimizer | Muon (matrices) + AdamW (embeddings) |
+| Precision | bf16 |
+
+## The pipeline
+
+| Stage | Data | Goal |
+|---|---|---|
+| Tokenizer | ClimbMix sample (~2B chars) | 32K-token BPE vocabulary |
+| Pretraining | NVIDIA ClimbMix | Language and knowledge |
+| SFT | SmolTalk, MMLU aux-train, GSM8K, identity conversations | Chat format, tool use, being ashLM |
+| RL | GSM8K with a calculator tool | Getting math answers right |
+
+## Layout
+
+```
+ashlm/         the library: tokenizer, data, model, optimizer, training utilities
+scripts/       one entry point per stage, runnable with plain `torchrun`
+tests/         small CPU tests
+modal_app.py   the only file that knows about Modal (cloud launcher)
+```
+
+The training code has no cloud-specific parts: any machine with GPUs can run the same
+`torchrun` commands. All data and checkpoints go under `ASHLM_BASE_DIR`
+(default `~/.cache/ashlm`).
+
+## Acknowledgements
+
+Written from scratch, using Andrej Karpathy's [nanochat](https://github.com/karpathy/nanochat)
+as the reference design and for its tuned hyperparameters.

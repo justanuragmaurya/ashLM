@@ -1,0 +1,26 @@
+# --- Secrets: never commit (this repo is public) ---
+.env
+.env.*
+*.key
+*.pem
+.modal.toml
+.netrc
+
+# --- Training artifacts: big, and they live in ASHLM_BASE_DIR anyway ---
+data/
+checkpoints/
+*.pt
+*.parquet
+*.pkl
+wandb/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# --- OS / editors ---
+.DS_Store
+.idea/
+.vscode/
