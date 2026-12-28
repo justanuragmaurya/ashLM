@@ -113,10 +113,15 @@ def load_model(checkpoint_dir: str, step: int | None = None, device="cpu") -> tu
     step = latest_step(checkpoint_dir) if step is None else step
     assert step is not None, f"no complete checkpoint in {checkpoint_dir}"
     meta = load_meta(checkpoint_dir, step)
+    return build_model(meta["model_config"], load_model_state(checkpoint_dir, step, device), device), meta
+
+
+def build_model(model_config: dict, state_dict: dict, device="cpu") -> GPT:
+    """A GPT of the given shape holding the given weights."""
     with torch.device("meta"):
-        model = GPT(ModelConfig(**meta["model_config"]))
+        model = GPT(ModelConfig(**model_config))
     model.to_empty(device=device)
     model.init_weights()  # sets up the rotary tables and dtypes; weights are overwritten next
     # copy (not assign): each tensor is converted to the dtype this machine uses (bf16 GPU -> fp32 CPU)
-    model.load_state_dict(load_model_state(checkpoint_dir, step, device), strict=True)
-    return model, meta
+    model.load_state_dict(state_dict, strict=True)
+    return model

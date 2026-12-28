@@ -5,6 +5,15 @@ pretraining → supervised fine-tuning → reinforcement learning, on a single 8
 
 Trained in December 2026 for about $160 of cloud GPU time. The final model is the RL checkpoint.
 
+**Models on Hugging Face:** [justanurag/ashLM](https://huggingface.co/justanurag/ashLM) (final, after RL) ·
+[justanurag/ashLM-sft](https://huggingface.co/justanurag/ashLM-sft) (instruct) ·
+[justanurag/ashLM-base](https://huggingface.co/justanurag/ashLM-base) (pretrained only)
+
+```bash
+uv sync
+uv run python -m scripts.chat_cli --hub justanurag/ashLM   # downloads the final model and chats
+```
+
 ## Results
 
 Full test sets, greedy decoding (the model always picks its most likely word):
@@ -135,6 +144,17 @@ uv run --with modal modal volume get ashlm ashlm/tokenizer .
 ASHLM_BASE_DIR=. uv run python -m scripts.chat_cli --stage rl --tag d26
 ```
 
+## Publishing to Hugging Face
+
+`scripts/export_hf.py` turns a checkpoint into a release folder: `model.safetensors` (loading it
+can never run code, unlike a `.pt` pickle), `config.json` and `tokenizer.tiktoken` (the vocabulary
+as plain text). `ashlm/hub.py` loads such a folder or Hub repo back. The model cards are in `docs/hf/`.
+
+```bash
+ASHLM_BASE_DIR=. uv run python -m scripts.export_hf --stage rl --tag d26 --out hf_export/ashLM --card docs/hf/ashLM.md
+uv run hf upload justanurag/ashLM hf_export/ashLM .
+```
+
 ## Run records (no W&B needed)
 
 Every run keeps its own plain-file record in `$ASHLM_BASE_DIR/runs/<stage>/<tag>/`:
@@ -152,3 +172,7 @@ uv run python -m scripts.plot_run runs/base/d26    # writes loss.png and overvie
 
 Written from scratch, using Andrej Karpathy's [nanochat](https://github.com/karpathy/nanochat)
 as the reference design and for its tuned hyperparameters.
+
+## License
+
+Apache 2.0 (see `LICENSE`), for the code and the released models.

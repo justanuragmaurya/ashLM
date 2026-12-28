@@ -3,6 +3,7 @@ name = "ashlm"
 version = "0.1.0"
 description = "ashLM: a small language model trained from scratch, through pretraining, SFT and RL"
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = [
     # The deep learning framework. Pinned exactly so every machine trains with identical kernels.
@@ -18,6 +19,9 @@ dependencies = [
     # Downloads prebuilt FlashAttention-3 kernels on Linux GPUs (sliding-window attention needs it).
     "kernels>=0.11.7; sys_platform == 'linux'",
     "datasets>=3.0",
+    # Publishing to and loading from the Hugging Face Hub: weights as safetensors (loading never runs code).
+    "huggingface-hub>=0.34",
+    "safetensors>=0.5",
 ]
 # Note: `modal` is deliberately NOT a dependency. Only modal_app.py uses it,
 # so the training code runs on any machine without it.

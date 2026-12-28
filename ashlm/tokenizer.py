@@ -5,6 +5,7 @@ Two libraries, two jobs:
 - tiktoken *applies* the learned vocabulary to text, fast, every time we need tokens.
 """
 
+import base64
 import os
 import pickle
 
@@ -68,8 +69,32 @@ class Tokenizer:
             pickle.dump({"pattern": SPLIT_PATTERN, "mergeable_ranks": self.enc._mergeable_ranks}, f)
         return path
 
+    def save_tiktoken(self, directory: str) -> str:
+        """The same vocabulary as plain text, one "base64(token bytes) id" line per token.
+
+        This is tiktoken's own file format. Unlike a pickle, loading it can never run code, which is
+        why the Hugging Face release uses it. The split pattern and special tokens live in the code.
+        """
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, "tokenizer.tiktoken")
+        ranks = sorted(self.enc._mergeable_ranks.items(), key=lambda kv: kv[1])
+        with open(path, "w") as f:
+            for token, rank in ranks:
+                f.write(f"{base64.b64encode(token).decode()} {rank}\n")
+        return path
+
     @classmethod
     def load(cls, directory: str) -> "Tokenizer":
+        """Loads tokenizer.pkl (written by training) or tokenizer.tiktoken (the public release)."""
+        text_path = os.path.join(directory, "tokenizer.tiktoken")
+        if not os.path.exists(os.path.join(directory, "tokenizer.pkl")) and os.path.exists(text_path):
+            ranks = {}
+            with open(text_path) as f:
+                for line in f:
+                    if line.strip():
+                        token, rank = line.split()
+                        ranks[base64.b64decode(token)] = int(rank)
+            return cls._build(ranks)
         with open(os.path.join(directory, "tokenizer.pkl"), "rb") as f:
             data = pickle.load(f)
         assert data["pattern"] == SPLIT_PATTERN, "tokenizer was trained with a different split pattern"

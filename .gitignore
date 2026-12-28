@@ -27,3 +27,6 @@ __pycache__/
 
 # --- Run records downloaded from Modal (scripts/plot_run.py reads them) ---
 runs/
+
+# --- Hugging Face release folders (scripts/export_hf.py) ---
+hf_export/
