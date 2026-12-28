@@ -1,0 +1,13 @@
+{
+ "<|bos|>": 32757,
+ "<|user_start|>": 32758,
+ "<|user_end|>": 32759,
+ "<|assistant_start|>": 32760,
+ "<|assistant_end|>": 32761,
+ "<|python_start|>": 32762,
+ "<|python_end|>": 32763,
+ "<|output_start|>": 32764,
+ "<|output_end|>": 32765,
+ "<|image_start|>": 32766,
+ "<|image_end|>": 32767
+}
