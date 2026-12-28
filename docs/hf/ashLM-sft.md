@@ -59,7 +59,7 @@ from ashlm.engine import Engine
 
 model, tokenizer, config = hub.load("justanurag/ashLM-sft", device="cuda")  # or "cpu"
 engine = Engine(model, tokenizer)  # runs the calculator tool when the model calls it
-print(engine.complete([{"role": "user", "content": "A pen costs $3. How much do 14 pens cost?"}],
+print(engine.complete([{"role": "user", "content": "What is 17 * 23?"}],
                       max_tokens=256, temperature=0)[0])
 ```
 
