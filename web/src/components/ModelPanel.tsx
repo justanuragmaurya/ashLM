@@ -14,8 +14,8 @@ export function ModelPanel({ status }: { status: EngineStatus }) {
       {status.kind === "idle" && (
         <>
           <button className="primary" onClick={() => engine.load()}>Load the model</button>
-          <p className="fine">Downloads 3.4 GB of weights the first time. Needs a desktop browser with WebGPU
-            (recent Chrome, Edge or Safari) and about 4 GB of free memory.</p>
+          <p className="fine">Downloads 3.4 GB of weights once, from Hugging Face; after that it loads from this
+            device. Needs a desktop browser with WebGPU (recent Chrome, Edge or Safari) and about 4 GB of free memory.</p>
         </>
       )}
       {status.kind === "loading" && (
@@ -23,7 +23,9 @@ export function ModelPanel({ status }: { status: EngineStatus }) {
           <div className="progress"><div style={{ width: `${(100 * status.loaded) / Math.max(1, status.total)}%` }} /></div>
           <p className="fine">
             {status.stage === "gpu" ? "Moving the weights to the GPU…"
-              : status.total === 0 ? "Connecting…" : `Downloading ${gb(status.loaded)} of ${gb(status.total)} GB`}
+              : status.total === 0 ? "Connecting…"
+              : status.fromCache && status.fromCache === status.loaded ? `Loading from this device: ${gb(status.loaded)} of ${gb(status.total)} GB`
+              : `Downloading ${gb(status.loaded)} of ${gb(status.total)} GB`}
           </p>
         </div>
       )}

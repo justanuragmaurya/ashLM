@@ -7,7 +7,7 @@
 
 import { useSyncExternalStore } from "react";
 import { generate, type StopReason } from "../engine/generate";
-import { loadModel } from "../engine/loader";
+import { clearModelCache, loadModel } from "../engine/loader";
 import type { AshLM } from "../engine/model";
 import { renderPrompt, type AssistantPart, type Message } from "../lib/chat";
 import type { Tokenizer } from "../lib/tokenizer";
@@ -15,8 +15,8 @@ import type { Tokenizer } from "../lib/tokenizer";
 export type EngineStatus =
   | { kind: "idle" }
   | { kind: "unsupported"; reason: string }
-  | { kind: "loading"; loaded: number; total: number; stage: "download" | "gpu" }
-  | { kind: "ready"; totalBytes: number }
+  | { kind: "loading"; loaded: number; total: number; stage: "download" | "gpu"; fromCache?: number }
+  | { kind: "ready"; totalBytes: number; stored: boolean; seconds: number }
   | { kind: "error"; message: string };
 
 /**
@@ -52,15 +52,23 @@ class Engine {
     if (this.status.kind === "loading" || this.status.kind === "ready" || this.status.kind === "unsupported") return;
     this.set({ kind: "loading", loaded: 0, total: 0, stage: "download" });
     try {
-      const { model, tokenizer, manifest } = await loadModel(MODEL_URL, (p) => this.set({ kind: "loading", ...p }));
+      const start = performance.now();
+      const { model, tokenizer, manifest, cached } = await loadModel(MODEL_URL, (p) => this.set({ kind: "loading", ...p }));
       this.model = model;
       this.tok = tokenizer;
       localStorage.setItem("ashlm.autoload", "1");
-      this.set({ kind: "ready", totalBytes: manifest.total_bytes });
+      this.set({ kind: "ready", totalBytes: manifest.total_bytes, stored: cached, seconds: (performance.now() - start) / 1000 });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.set(/WebGPU|adapter|limits/.test(message) ? { kind: "unsupported", reason: message } : { kind: "error", message });
     }
+  }
+
+  /** Delete the stored weights from this device. The loaded model keeps working until the page closes. */
+  async forget() {
+    await clearModelCache();
+    localStorage.removeItem("ashlm.autoload");
+    if (this.status.kind === "ready") this.set({ ...this.status, stored: false });
   }
 
   /** The prompt for a conversation, dropping the oldest exchanges if it would overflow the context. */

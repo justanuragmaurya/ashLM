@@ -25,6 +25,8 @@
 .footer-title { color: var(--text); font-size: 14px; }
 .footer-sub { font-size: 12.5px; }
 .status-ready { color: #8fd6a4; }
+.footer-link { font-size: 12px; color: var(--faint); padding: 0; text-align: left; }
+.footer-link:hover { color: var(--text); text-decoration: underline; }
 .status-unsupported, .status-error { color: var(--warn); }
 
 /* ---------- main ---------- */

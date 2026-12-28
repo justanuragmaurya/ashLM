@@ -3,7 +3,8 @@
 A chat app that runs ashLM entirely on the visitor's GPU with WebGPU. No server: the weights
 (16-bit, 3.4 GB in 43 files) download from the `web/` folder of
 [justanurag/ashLM](https://huggingface.co/justanurag/ashLM/tree/main/web) on Hugging Face, 8 files
-at a time; chats are saved in localStorage. `npm run dev` serves the model from `public/model`
+at a time, checking each file's SHA-256, and are kept in the browser's Cache Storage so later
+visits load in seconds; chats are saved in localStorage. `npm run dev` serves the model from `public/model`
 instead; the production build uses the pinned Hugging Face URL in `src/state/engine.ts`.
 
 ```

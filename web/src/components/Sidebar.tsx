@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Chat } from "../state/chats";
-import type { EngineStatus } from "../state/engine";
+import { engine, type EngineStatus } from "../state/engine";
 import { ChipIcon, Logo, PlusIcon, SearchIcon, SidebarIcon, TrashIcon } from "./Icons";
 
 type Props = {
@@ -17,7 +17,8 @@ function statusLine(s: EngineStatus): string {
   switch (s.kind) {
     case "ready": return "Running on your GPU";
     case "loading": return s.stage === "gpu" ? "Moving weights to the GPU…"
-      : s.total === 0 ? "Connecting…" : `Downloading ${Math.floor((100 * s.loaded) / s.total)}%`;
+      : s.total === 0 ? "Connecting…"
+      : `${s.fromCache && s.fromCache === s.loaded ? "Loading" : "Downloading"} ${Math.floor((100 * s.loaded) / s.total)}%`;
     case "unsupported": return "WebGPU not available";
     case "error": return "Failed to load";
     default: return "Not loaded";
@@ -71,6 +72,13 @@ export function Sidebar({ chats, activeId, status, onSelect, onNew, onDelete, on
         <div>
           <div className="footer-title">ashLM · 1.7B</div>
           <div className={`footer-sub status-${status.kind}`}>{statusLine(status)}</div>
+          {status.kind === "ready" && status.stored && (
+            <button className="footer-link" title="Free 3.4 GB on this device; the model downloads again next time"
+              onClick={() => window.confirm("Remove the downloaded model (3.4 GB) from this device? It will download again next time.")
+                && void engine.forget()}>
+              Stored on this device · Remove
+            </button>
+          )}
         </div>
       </div>
     </aside>
