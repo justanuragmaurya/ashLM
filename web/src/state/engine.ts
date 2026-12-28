@@ -19,7 +19,14 @@ export type EngineStatus =
   | { kind: "ready"; totalBytes: number }
   | { kind: "error"; message: string };
 
-export const MODEL_URL: string = import.meta.env.VITE_MODEL_URL ?? "/model/";
+/**
+ * Where the weights come from. The deployed site downloads the browser build from the web/ folder
+ * of justanurag/ashLM on Hugging Face, pinned to the upload's commit so later changes to the repo
+ * can never break it. `npm run dev` serves the local export from public/model instead.
+ * VITE_MODEL_URL overrides both.
+ */
+const HF_MODEL_URL = "https://huggingface.co/justanurag/ashLM/resolve/d9bb6d56ac47a815d4f791a9f4764e56c5c7201d/web/";
+export const MODEL_URL: string = import.meta.env.VITE_MODEL_URL ?? (import.meta.env.DEV ? "/model/" : HF_MODEL_URL);
 export const MAX_CONTEXT = 2048;
 
 export type ReplyOptions = { temperature: number; maxTokens: number; signal: AbortSignal };

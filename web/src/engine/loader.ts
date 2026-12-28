@@ -47,7 +47,12 @@ export async function gpuDevice(): Promise<GPUDevice> {
   });
 }
 
-export async function loadModel(baseUrl: string, onProgress: (p: Progress) => void = () => {}, concurrency = 4):
+// Files downloaded at once. Measured on a ~80 Mbit/s line from Hugging Face: 1 at a time ~7 MB/s,
+// 4 ~8 MB/s, 8 ~10 MB/s, 12 no better. Parallel streams also keep a slow one from stalling the bar.
+export const DOWNLOAD_CONCURRENCY = 8;
+
+export async function loadModel(baseUrl: string, onProgress: (p: Progress) => void = () => {},
+  concurrency = DOWNLOAD_CONCURRENCY):
   Promise<{ model: AshLM; tokenizer: Tokenizer; manifest: Manifest; device: GPUDevice }> {
   const base = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
   const manifest: Manifest = await (await fetch(base + "manifest.json")).json();

@@ -66,6 +66,14 @@ print(engine.complete([{"role": "user", "content": "What is 17 * 23?"}],
 
 On a Linux GPU it uses FlashAttention-3; elsewhere (Mac, CPU) it falls back to PyTorch attention.
 
+## In the browser
+
+The `web/` folder holds a browser build of this model for WebGPU: the same weights as 16-bit
+(bfloat16) tables in 43 files of up to ~104 MB, plus `manifest.json` (where every tensor lives,
+with SHA-256 checksums) and `tokenizer.tiktoken`. `reference.json` holds PyTorch's outputs for
+fixed inputs, which the browser engine reproduces. The chat app that runs it is in
+[`web/`](https://github.com/justanuragmaurya/ashLM/tree/main/web) of the GitHub repo.
+
 ## Model
 
 | | |
@@ -74,7 +82,7 @@ On a Linux GPU it uses FlashAttention-3; elsewhere (Mac, CPU) it falls back to P
 | Parameters | ~918M in weight matrices, 1.68B including embedding tables |
 | Vocabulary / context | 32,768 tokens (own BPE tokenizer) / 2,048 tokens |
 | Architecture | Pre-norm transformer: RoPE, QK-norm, ReLU² MLP, sliding-window attention (3 short layers of 512 tokens, then 1 full), value embeddings, residual lambdas, untied embeddings, logit soft-cap |
-| Files | `model.safetensors` (exact training dtypes: fp32 matrices, bf16 embeddings), `config.json`, `tokenizer.tiktoken` |
+| Files | `model.safetensors` (exact training dtypes: fp32 matrices, bf16 embeddings), `config.json`, `tokenizer.tiktoken`; `web/` for browsers |
 
 ## Training
 

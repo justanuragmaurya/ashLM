@@ -16,7 +16,8 @@ type Props = {
 function statusLine(s: EngineStatus): string {
   switch (s.kind) {
     case "ready": return "Running on your GPU";
-    case "loading": return s.stage === "gpu" ? "Moving weights to the GPU…" : `Downloading ${Math.floor((100 * s.loaded) / Math.max(1, s.total))}%`;
+    case "loading": return s.stage === "gpu" ? "Moving weights to the GPU…"
+      : s.total === 0 ? "Connecting…" : `Downloading ${Math.floor((100 * s.loaded) / s.total)}%`;
     case "unsupported": return "WebGPU not available";
     case "error": return "Failed to load";
     default: return "Not loaded";

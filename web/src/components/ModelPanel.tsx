@@ -22,7 +22,8 @@ export function ModelPanel({ status }: { status: EngineStatus }) {
         <div className="progress-block">
           <div className="progress"><div style={{ width: `${(100 * status.loaded) / Math.max(1, status.total)}%` }} /></div>
           <p className="fine">
-            {status.stage === "gpu" ? "Moving the weights to the GPU…" : `Downloading ${gb(status.loaded)} of ${gb(status.total)} GB`}
+            {status.stage === "gpu" ? "Moving the weights to the GPU…"
+              : status.total === 0 ? "Connecting…" : `Downloading ${gb(status.loaded)} of ${gb(status.total)} GB`}
           </p>
         </div>
       )}

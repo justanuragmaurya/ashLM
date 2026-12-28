@@ -1,7 +1,10 @@
 # ashLM in the browser
 
-A chat app that runs ashLM entirely on the visitor's GPU with WebGPU. No server: the weights are
-downloaded once from object storage and cached in the browser; chats are saved in localStorage.
+A chat app that runs ashLM entirely on the visitor's GPU with WebGPU. No server: the weights
+(16-bit, 3.4 GB in 43 files) download from the `web/` folder of
+[justanurag/ashLM](https://huggingface.co/justanurag/ashLM/tree/main/web) on Hugging Face, 8 files
+at a time; chats are saved in localStorage. `npm run dev` serves the model from `public/model`
+instead; the production build uses the pinned Hugging Face URL in `src/state/engine.ts`.
 
 ```
 src/lib/tokenizer.ts   the BPE tokenizer (same ids as Python's tiktoken)
