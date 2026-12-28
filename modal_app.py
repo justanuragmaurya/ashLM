@@ -163,3 +163,17 @@ def chat_eval(args: str = "--stage sft --tag d26"):
     """8xH100 benchmark run (ARC, MMLU, GSM8K, spelling) on a chat checkpoint."""
     with PeriodicCommit():
         torchrun("scripts.chat_eval", args, job="chat_eval")
+
+
+@app.function(image=image, gpu="H100", volumes={VOLUME_MOUNT: volume}, timeout=30 * 60)
+def rl_probe(args: str = "--model-tag probe --num-steps 3 --examples-per-step 2 --eval-every -1 --no-save"):
+    """One GPU, 3 real RL steps: measures generation speed (the cost driver) before paying for eight."""
+    run([sys.executable, "-m", "scripts.rl", *shlex.split(args)], job="rl_probe")
+
+
+@app.function(image=image, gpu="H100:8", volumes={VOLUME_MOUNT: volume},
+              secrets=[modal.Secret.from_name("wandb")], timeout=3 * 60 * 60)
+def rl(args: str = "--run rl"):
+    """8xH100 reinforcement learning on GSM8K (checkpoints/sft/d26-id -> checkpoints/rl/d26)."""
+    with PeriodicCommit():
+        torchrun("scripts.rl", args, job="rl")
