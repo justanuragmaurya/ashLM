@@ -1,7 +1,7 @@
 """Reinforcement learning on GSM8K: ashLM practises math word problems and learns from what worked.
 
     # the real run: 8 GPUs, from the identity-touched-up SFT model
-    torchrun --standalone --nproc_per_node=8 -m scripts.rl --num-problems 3520 --run rl
+    torchrun --standalone --nproc_per_node=8 -m scripts.rl --run rl
 
     # tiny local check on a laptop CPU
     python -m scripts.rl --source-tag sft-test --num-steps 2 --examples-per-step 2 --num-samples 4 \
@@ -9,8 +9,17 @@
 
 Each step: every GPU takes examples_per_step / world_size problems, samples num_samples answers to
 each, scores them, and takes one policy-gradient step (see ashlm/rl.py). The learning rate starts at
-5% of the base rate and falls linearly to 0, so the model is nudged, not rebuilt. Writes
-checkpoints/rl/<model-tag> and runs/rl/<model-tag>.
+2% of the base rate and falls linearly to 0, so the model is nudged, not rebuilt.
+
+Lessons from the first d26 run, which rose then collapsed (reward 0.8 -> 0.05 by step ~75):
+  - Only the transformer's matrices learn (Muon). Embeddings, lm_head and the global scalar dials
+    (x0/resid lambdas, smear, backout) are frozen: Adam moves every parameter by ~its full learning
+    rate each step even when the gradient is pure noise, and RL gradients are noisy, so those dials
+    could random-walk away from where pretraining put them (x0_lambdas: +-0.025 per step on values
+    of 0.05-0.2). --train-all restores the old behaviour.
+  - A checkpoint is written only when the GSM8K test score beats the best so far, so a late collapse
+    can never overwrite a good model; and the run stops by itself if the reward collapses.
+Writes checkpoints/rl/<model-tag> and runs/rl/<model-tag>.
 """
 
 import argparse
@@ -51,11 +60,11 @@ def parse_args():
     p.add_argument("--unembedding-lr", type=float, default=0.004)
     p.add_argument("--matrix-lr", type=float, default=0.02)
     p.add_argument("--scalar-lr", type=float, default=0.5)
-    p.add_argument("--init-lr-frac", type=float, default=0.05)
+    p.add_argument("--init-lr-frac", type=float, default=0.02)
+    p.add_argument("--train-all", action="store_true", help="also train embeddings, lm_head and scalars (Adam)")
     # evaluation and bookkeeping
     p.add_argument("--eval-every", type=int, default=50)
-    p.add_argument("--eval-examples", type=int, default=400, help="GSM8K test problems per eval (greedy)")
-    p.add_argument("--save-every", type=int, default=50)
+    p.add_argument("--eval-examples", type=int, default=200, help="GSM8K test problems per eval (greedy)")
     p.add_argument("--no-save", action="store_true", help="save nothing (speed probes)")
     p.add_argument("--time-limit-minutes", type=float, default=-1, help="save and stop after this much time")
     p.add_argument("--run", default="", help="W&B run name ('' = no W&B)")
@@ -98,6 +107,10 @@ def main():
                                 matrix_lr=args.matrix_lr, scalar_lr=args.scalar_lr, weight_decay=0.0)
     for group in optimizer.param_groups:
         group["initial_lr"] = group["lr"] = group["lr"] * args.init_lr_frac
+        if group["kind"] == "adamw" and not args.train_all:
+            group["initial_lr"] = group["lr"] = 0.0  # frozen: lr 0 means no update and no weight decay
+    trainable = sum(p.numel() for g in optimizer.param_groups if g["lr"] > 0 for p in g["params"])
+    print0(f"training {trainable / 1e6:.1f}M of {sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters")
     distributed.broadcast_parameters(model)
 
     if d.is_main and args.run:
@@ -116,6 +129,7 @@ def main():
                                   temperature=0.0, rank=d.rank, world_size=d.world_size, device=d.device)
         print0(f"step {step:05d} | gsm8k test pass@1 (greedy, {args.eval_examples}) {acc:.4f} | {time.time() - t0:.0f}s")
         runlog.log("val", step, gsm8k=acc, examples=args.eval_examples)
+        return acc
 
     def save(step: int):
         checkpoint.save(os.path.join(base_dir, "checkpoints", "rl", args.model_tag), step, model, None,
@@ -125,8 +139,8 @@ def main():
                                                       "step": source_step}, "loop": {"best_val_bpb": None}})
         print0(f"saved RL model at step {step}")
 
-    if args.eval_every > 0:
-        evaluate(0)
+    best = evaluate(0) if args.eval_every > 0 else None  # the score to beat: the SFT model's
+    best_step, reward_history, collapsed = 0, [], False
     run_start = time.time()
     python_start = tokenizer.special_id("<|python_start|>")
     step = 0
@@ -172,6 +186,11 @@ def main():
                    minutes=round((time.time() - run_start) / 60, 3))
         if not math.isfinite(reward):
             raise SystemExit("non-finite statistics: stopping")
+        # Collapse guard: reward is already averaged over GPUs, so every rank decides the same way.
+        reward_history.append(reward)
+        if len(reward_history) >= 40:
+            first, recent = reward_history[:20], reward_history[-20:]
+            collapsed = distributed.agree(sum(recent) < 0.5 * sum(first), d.device)
         if step == 1:
             gc.collect()
             gc.freeze()
@@ -179,22 +198,32 @@ def main():
 
         out_of_time = args.time_limit_minutes > 0 and distributed.agree(
             time.time() - run_start > 60 * args.time_limit_minutes, d.device)
-        last = step == num_steps or out_of_time
+        last = step == num_steps or out_of_time or collapsed
         if d.is_main and (last or (args.eval_every > 0 and step % args.eval_every == 0)):
-            best = max(rollouts[0].rewards)
-            sample = next(t for t, x in zip(rollouts[0].texts, rollouts[0].rewards) if x == best)
+            top = max(rollouts[0].rewards)  # (not `best`: that name holds the GSM8K score, on every rank)
+            sample = next(t for t, x in zip(rollouts[0].texts, rollouts[0].rewards) if x == top)
             problem = train_task.get((step - 1) * args.examples_per_step % len(train_task))  # rank 0's first problem
             runlog.log("sample", step, prompt=problem["messages"][0]["content"],
-                       completion=sample, reward=best)
+                       completion=sample, reward=top)
         if args.eval_every > 0 and (last or step % args.eval_every == 0):
-            evaluate(step)
-        if not args.no_save and (last or (args.save_every > 0 and step % args.save_every == 0)):
-            save(step)
+            acc = evaluate(step)
+            if acc > best:  # keep only improvements: the checkpoint on disk is always the best so far
+                best, best_step = acc, step
+                if not args.no_save:
+                    save(step)
+        elif last and args.eval_every <= 0 and not args.no_save:
+            save(step)  # no evals to choose by (tiny local runs): keep the final model
+        if collapsed:
+            print0(f"reward collapsed (last 20 steps < half of the first 20): stopping after step {step}")
+            break
         if out_of_time:
-            print0(f"time limit reached after step {step}: saved, stopping")
+            print0(f"time limit reached after step {step}: stopping")
             break
 
-    runlog.log("end", step, minutes=(time.time() - run_start) / 60,
+    if best is not None:
+        print0(f"best GSM8K {best:.4f} at step {best_step}" + ("" if best_step else " (no improvement over SFT: nothing saved)"))
+    runlog.log("end", step, best_gsm8k=best, best_step=best_step, collapsed=collapsed,
+               minutes=(time.time() - run_start) / 60,
                peak_memory_gib=torch.cuda.max_memory_allocated() / 2**30 if is_cuda else None)
     runlog.close()
     if runlog.wandb is not None:
