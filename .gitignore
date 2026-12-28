@@ -30,3 +30,9 @@ runs/
 
 # --- Hugging Face release folders (scripts/export_hf.py) ---
 hf_export/
+
+# --- Hugging Face datasets cache when ASHLM_BASE_DIR=. ---
+hf_datasets/
+
+# --- Browser release folders (scripts/export_web.py) ---
+web_export/

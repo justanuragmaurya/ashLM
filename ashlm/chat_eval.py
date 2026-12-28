@@ -19,9 +19,10 @@ from ashlm.chat import render_prompt
 
 
 def _sum_across_ranks(*values: float, device) -> list[float]:
+    if not (dist.is_initialized() and dist.get_world_size() > 1):
+        return [float(v) for v in values]  # one process: nothing to add up (and Apple's GPU has no float64)
     t = torch.tensor(values, dtype=torch.float64, device=device)
-    if dist.is_initialized() and dist.get_world_size() > 1:
-        dist.all_reduce(t)
+    dist.all_reduce(t)
     return t.tolist()
 
 
