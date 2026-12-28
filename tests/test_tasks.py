@@ -229,3 +229,19 @@ def test_every_task_renders_with_sensible_masks():
     ids, mask = render(tok, examples[-2]["messages"])
     graded = [t for t, m in zip(ids, mask) if m]
     assert graded == [tok.encode("B")[0], assistant_end] and len(tok.encode("B")) == 1
+
+
+def test_arithmetic_examples_are_correct_and_deterministic():
+    from ashlm.engine import calculator
+    from ashlm.tasks import Arithmetic
+
+    task = Arithmetic(n=300, seed=0)
+    assert task.get(5) == Arithmetic(n=300, seed=0).get(5)
+    for i in range(len(task)):
+        ex = task.get(i)
+        call, output, text = ex["messages"][1]["content"]
+        assert call["type"] == "python" and output["type"] == "python_output"
+        assert calculator(call["text"]) == output["text"] == ex["answer"]  # the recorded result is the real one
+        assert text["text"].endswith(f"= {ex['answer']}.")
+        assert task.score(ex, text["text"]) == 1.0
+        assert task.score(ex, "I think it is 7") == float(ex["answer"] == "7")
