@@ -30,7 +30,7 @@ class DistInfo:
 def setup() -> DistInfo:
     torch.set_float32_matmul_precision("high")  # allow TF32 for the few fp32 matmuls
     if "RANK" not in os.environ:  # plain `python -m ...`: one process
-        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device = torch.device("cuda", 0) if torch.cuda.is_available() else torch.device("cpu")  # set_device needs the index
         if device.type == "cuda":
             torch.cuda.set_device(device)
         return DistInfo(0, 0, 1, device)
