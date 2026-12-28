@@ -5,7 +5,7 @@ pretraining → supervised fine-tuning → reinforcement learning, on a single 8
 
 Trained in December 2026 for about $160 of cloud GPU time. The final model is the RL checkpoint.
 
-**Try it in your browser:** https://ash-lm.vercel.app runs the final model on your own GPU with
+**Try it in your browser:** https://llm.anuragmaurya.com runs the final model on your own GPU with
 WebGPU (desktop Chrome, Edge or Safari). The weights download once (3.4 GB) and stay on your device;
 nothing you type leaves it. The app is in [`web/`](web/).
 

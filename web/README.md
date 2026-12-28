@@ -1,6 +1,6 @@
 # ashLM in the browser
 
-Live at https://ash-lm.vercel.app (deployed by Vercel from `main`, root directory `web`).
+Live at https://llm.anuragmaurya.com (deployed by Vercel from `main`, root directory `web`; also at ash-lm.vercel.app).
 
 A chat app that runs ashLM entirely on the visitor's GPU with WebGPU. No server: the weights
 (16-bit, 3.4 GB in 43 files) download from the `web/` folder of
