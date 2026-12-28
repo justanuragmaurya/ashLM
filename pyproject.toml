@@ -17,6 +17,7 @@ dependencies = [
     "wandb>=0.21",
     # Downloads prebuilt FlashAttention-3 kernels on Linux GPUs (sliding-window attention needs it).
     "kernels>=0.11.7; sys_platform == 'linux'",
+    "datasets>=3.0",
 ]
 # Note: `modal` is deliberately NOT a dependency. Only modal_app.py uses it,
 # so the training code runs on any machine without it.
