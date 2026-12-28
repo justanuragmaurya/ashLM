@@ -117,6 +117,12 @@ def train_tokenizer(max_chars: float = 2e9):
         run([sys.executable, "-m", "scripts.train_tokenizer", "--max-chars", str(max_chars)], job="train_tokenizer")
 
 
+@app.function(image=image, gpu="H100", volumes={VOLUME_MOUNT: volume}, timeout=15 * 60)
+def check_gpu():
+    """One H100 (1/8 the price): FA3 loads and matches reference attention. Run before pretrain."""
+    run([sys.executable, "-m", "scripts.check_attention"], job="check_gpu")
+
+
 @app.function(
     image=image,
     gpu="H100:8",

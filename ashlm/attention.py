@@ -23,7 +23,9 @@ def _load_fa3():
         os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
         from kernels import get_kernel
 
-        return get_kernel("kernels-community/flash-attn3").flash_attn_interface
+        # Pin the kernel's major API version (the repo's "v1" branch): newer `kernels` releases
+        # require it, and it keeps a future breaking FA3 release from silently changing our math.
+        return get_kernel("kernels-community/flash-attn3", version=1).flash_attn_interface
     except Exception as e:  # a missing kernel must not crash CPU tests; training checks BACKEND
         print(f"[attention] FlashAttention-3 unavailable ({e}); using PyTorch SDPA")
         return None
