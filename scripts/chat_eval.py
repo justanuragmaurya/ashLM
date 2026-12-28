@@ -6,6 +6,7 @@
     arc_easy, arc_challenge, mmlu   multiple choice, scored from one forward pass (chance = 25%)
     gsm8k                           grade-school math word problems, generated with the calculator
     spelling_bee                    "how many r's in strawberry", generated
+    arithmetic                      "what is 17 * 23", generated with the calculator
 
 Results are printed and saved to runs/<stage>/<tag>/eval.json (and appended to its metrics.jsonl).
 """
@@ -22,7 +23,7 @@ from ashlm.chat_eval import categorical_accuracy, generative_accuracy
 from ashlm.common import get_base_dir, print0
 from ashlm.engine import Engine
 from ashlm.runlog import RunLog
-from ashlm.tasks import ARC, GSM8K, MMLU, SpellingBee
+from ashlm.tasks import ARC, GSM8K, MMLU, Arithmetic, SpellingBee
 from ashlm.tokenizer import Tokenizer
 
 TASKS = {
@@ -31,6 +32,7 @@ TASKS = {
     "mmlu": lambda: MMLU("all", "test"),
     "gsm8k": lambda: GSM8K("main", "test"),
     "spelling_bee": lambda: SpellingBee(n=1000, split="test", seed=1),
+    "arithmetic": lambda: Arithmetic(n=1000, split="test", seed=1),
 }
 
 

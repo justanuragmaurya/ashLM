@@ -76,3 +76,21 @@ def generative_accuracy(engine, task, max_examples: int = -1, num_samples: int =
             on_result(i, example, completions, scores)
     correct, total = _sum_across_ranks(correct, total, device=device)
     return correct / max(total, 1)
+
+
+IDENTITY_PROBES = ["Who are you?", "What's your name?", "Who made you?", "Are you ChatGPT?", "hi",
+                   "what model is this", "Introduce yourself."]
+
+
+def identity_rate(engine, probes=IDENTITY_PROBES, samples: int = 4, max_tokens: int = 48) -> float:
+    """Fraction of sampled replies (temperature 0.7) to identity questions that mention ashLM or Anurag.
+
+    A rough but honest check: after SFT only ~43% did, because the identity data was 0.2% of the mix.
+    """
+    hits = total = 0
+    for i, question in enumerate(probes):
+        replies = engine.complete([{"role": "user", "content": question}], num_samples=samples,
+                                  max_tokens=max_tokens, temperature=0.7, top_k=50, seed=i)
+        hits += sum("ashlm" in r.lower() or "anurag" in r.lower() for r in replies)
+        total += len(replies)
+    return hits / total

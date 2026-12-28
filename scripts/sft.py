@@ -7,8 +7,9 @@
     python -m scripts.sft --source-tag d2 --device-batch-size 2 --total-batch-size 4096 --seq-len 256 \
         --num-steps 10 --smoltalk-limit 200 --eval-every 5 --eval-tokens 4096 --eval-examples 16
 
-Starts from the newest base checkpoint in checkpoints/base/<source-tag>, writes the result to
-checkpoints/sft/<model-tag>. The pretraining optimizer state (momentum) is loaded too when the GPU
+Starts from the newest checkpoint in checkpoints/<source-stage>/<source-tag> (normally the base
+model; --source-stage sft continues from an SFT model, e.g. for a short touch-up), and writes the
+result to checkpoints/sft/<model-tag>. The pretraining optimizer state (momentum) is loaded too when the GPU
 count matches: the model continues its learning trajectory instead of restarting it.
 """
 
@@ -26,14 +27,14 @@ import torch.distributed as dist
 
 from ashlm import checkpoint, distributed
 from ashlm.attention import BACKEND
-from ashlm.chat_eval import categorical_accuracy, generative_accuracy
+from ashlm.chat_eval import categorical_accuracy, generative_accuracy, identity_rate
 from ashlm.common import COMPUTE_DTYPE, get_base_dir, print0
 from ashlm.engine import Engine
 from ashlm.evaluate import bits_per_byte
 from ashlm.optim import build_optimizer
 from ashlm.runlog import RunLog
 from ashlm.sft_data import SFTLoader
-from ashlm.tasks import ARC, GSM8K, MMLU, Identity, Mixture, SimpleSpelling, SmolTalk, SpellingBee
+from ashlm.tasks import ARC, GSM8K, MMLU, Arithmetic, Identity, Mixture, SimpleSpelling, SmolTalk, SpellingBee
 from ashlm.tokenizer import Tokenizer
 
 H100_BF16_PEAK_FLOPS = 989e12
@@ -45,16 +46,20 @@ SAMPLE_CHATS = ["Who are you?", "What is 17 * 23?", "How many r's are in the wor
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--source-tag", default="d26", help="base model: checkpoints/base/<tag>")
+    p.add_argument("--source-stage", default="base", choices=["base", "sft"], help="continue from which stage")
+    p.add_argument("--source-tag", default="d26", help="checkpoints/<source-stage>/<tag>")
     p.add_argument("--source-step", type=int, default=-1, help="-1 = newest")
     p.add_argument("--model-tag", default="", help="output folder name (default = source tag)")
     p.add_argument("--load-optimizer", type=int, default=1, help="warm-start from the pretraining optimizer state")
     # data mixture (repeats = epochs of that dataset within the single pass)
     p.add_argument("--smoltalk-limit", type=int, default=-1, help="use only the first N SmolTalk rows (testing)")
     p.add_argument("--mmlu-epochs", type=int, default=3)
+    p.add_argument("--mmlu-limit", type=int, default=-1, help="use only the first N MMLU aux rows")
     p.add_argument("--gsm8k-epochs", type=int, default=4)
     p.add_argument("--arc-epochs", type=int, default=1)
     p.add_argument("--identity-size", type=int, default=2000)
+    p.add_argument("--identity-epochs", type=int, default=1)
+    p.add_argument("--arithmetic-size", type=int, default=20_000, help="'what is 17 * 23' with the calculator")
     p.add_argument("--spelling-size", type=int, default=50_000, help="'spell the word' conversations")
     p.add_argument("--spelling-bee-size", type=int, default=80_000, help="'how many r's' conversations")
     # batch and schedule
@@ -87,10 +92,11 @@ def build_mixture(args, split: str):
     if split == "train":
         smol = SmolTalk("train", stop=None if args.smoltalk_limit < 0 else args.smoltalk_limit)
         tasks = [smol]
-        tasks += [MMLU("all", "auxiliary_train")] * args.mmlu_epochs
+        tasks += [MMLU("all", "auxiliary_train", stop=None if args.mmlu_limit < 0 else args.mmlu_limit)] * args.mmlu_epochs
         tasks += [GSM8K("main", "train")] * args.gsm8k_epochs
         tasks += [ARC("ARC-Easy", "train"), ARC("ARC-Challenge", "train")] * args.arc_epochs
-        tasks += [Identity(n=args.identity_size, seed=0)]
+        tasks += [Identity(n=args.identity_size, seed=0)] * args.identity_epochs
+        tasks += [Arithmetic(n=args.arithmetic_size, split="train", seed=0)]
         tasks += [SimpleSpelling(n=args.spelling_size, split="train", seed=0),
                   SpellingBee(n=args.spelling_bee_size, split="train", seed=0)]
         return Mixture(tasks, seed=42)
@@ -113,7 +119,7 @@ def prepare(args) -> None:
     for split in ("train", "val"):
         print0(f"{split} mixture: {len(build_mixture(args, split)):,} conversations")
     for task in (MMLU("all", "test"), ARC("ARC-Easy", "test"), ARC("ARC-Challenge", "test"), GSM8K("main", "test"),
-                 SpellingBee(n=1000, split="test", seed=1)):
+                 SpellingBee(n=1000, split="test", seed=1), Arithmetic(n=1000, split="test", seed=1)):
         print0(f"eval {task.name}: {len(task):,}")
 
 
@@ -137,14 +143,14 @@ def main():
     token_bytes = torch.tensor(tokenizer.token_byte_lengths(), dtype=torch.int64, device=d.device)
 
     # ----- the pretrained model -----
-    source_dir = os.path.join(base_dir, "checkpoints", "base", args.source_tag)
+    source_dir = os.path.join(base_dir, "checkpoints", args.source_stage, args.source_tag)
     source_step = checkpoint.latest_step(source_dir) if args.source_step < 0 else args.source_step
     model, base_meta = checkpoint.load_model(source_dir, source_step, device=d.device)
     assert args.seq_len <= model.config.sequence_len
-    print0(f"loaded base model {args.source_tag} step {source_step} (val bpb {base_meta['loop']['best_val_bpb']:.4f})")
+    print0(f"loaded {args.source_stage} model {args.source_tag} step {source_step}")
 
     # ----- batch and learning rates -----
-    total_batch = args.total_batch_size if args.total_batch_size > 0 else base_meta["total_batch"]
+    total_batch = args.total_batch_size if args.total_batch_size > 0 else base_meta.get("total_batch", REFERENCE_BATCH)
     tokens_per_pass = args.device_batch_size * args.seq_len * d.world_size
     assert total_batch % tokens_per_pass == 0, f"total batch {total_batch} must be a multiple of {tokens_per_pass}"
     grad_accum = total_batch // tokens_per_pass
@@ -153,7 +159,9 @@ def main():
                                 unembedding_lr=args.unembedding_lr * lr_scale, matrix_lr=args.matrix_lr * lr_scale,
                                 scalar_lr=args.scalar_lr * lr_scale, weight_decay=0.0)
     peak_lrs = [g["initial_lr"] for g in optimizer.param_groups]
-    if args.load_optimizer and base_meta["world_size"] == d.world_size:
+    if args.load_optimizer and args.source_stage != "base":
+        print0("not loading optimizer state: only pretraining checkpoints keep it")
+    elif args.load_optimizer and base_meta["world_size"] == d.world_size:
         # Momentum buffers and Adam statistics carry on from pretraining. load_state_dict also restores
         # pretraining's final LRs (near zero after its decay), so our own values are set again below.
         optimizer.load_state_dict(checkpoint.load_optimizer_state(source_dir, source_step, d.rank, d.device))
@@ -175,6 +183,7 @@ def main():
     train_set, val_set = build_mixture(args, "train"), build_mixture(args, "val")
     mmlu_eval, arc_eval = MMLU("all", "test"), ARC("ARC-Easy", "test")
     gsm8k_eval, bee_eval = GSM8K("main", "test"), SpellingBee(n=1000, split="test", seed=1)
+    arith_eval = Arithmetic(n=1000, split="test", seed=1)
     if d.is_main:
         distributed.barrier()
     print0(f"training mixture: {len(train_set):,} conversations | validation: {len(val_set):,}")
@@ -185,7 +194,7 @@ def main():
         import wandb
 
         runlog.wandb = wandb.init(project="ashlm", name=args.run, config={**vars(args), "total_batch": total_batch})
-    runlog.write_config({"args": vars(args), "stage": "sft", "source": {"tag": args.source_tag, "step": source_step},
+    runlog.write_config({"args": vars(args), "stage": "sft", "source": {"stage": args.source_stage, "tag": args.source_tag, "step": source_step},
                          "model_config": base_meta["model_config"], "total_batch": total_batch,
                          "grad_accum": grad_accum, "lr_scale": lr_scale, "train_conversations": len(train_set),
                          "hardware": {"world_size": d.world_size, "device": gpu_name, "attention": BACKEND}})
@@ -211,9 +220,12 @@ def main():
         results = {"bpb": bpb, "mmlu": mmlu, "arc_easy": arc}
         if final:  # generation is slow: only at the end, on a sample of problems
             engine = Engine(model, tokenizer)
-            for name, task in [("gsm8k", gsm8k_eval), ("spelling_bee", bee_eval)]:
+            for name, task in [("gsm8k", gsm8k_eval), ("spelling_bee", bee_eval), ("arithmetic", arith_eval)]:
                 results[name] = generative_accuracy(engine, task, args.final_generative_examples, max_tokens=384,
                                                     rank=d.rank, world_size=d.world_size, device=d.device)
+            # Does it know who it is? Sampled answers to identity questions. Only the main GPU prints and
+            # logs results, so only it needs to compute this.
+            results["identity"] = identity_rate(engine) if d.is_main else 0.0
         print0(f"step {step:05d} | " + " | ".join(f"{k} {v:.4f}" for k, v in results.items()))
         runlog.log("val", step, **results)
         if d.is_main:
@@ -284,7 +296,8 @@ def main():
     t_save = time.time()
     checkpoint.save(os.path.join(base_dir, "checkpoints", "sft", tag), step, model, None, rank=d.rank, meta={
         "model_config": base_meta["model_config"], "stage": "sft", "args": vars(args), "world_size": d.world_size,
-        "source": {"tag": args.source_tag, "step": source_step}, "loop": {"best_val_bpb": None}})
+        "source": {"stage": args.source_stage, "tag": args.source_tag, "step": source_step},
+        "total_batch": total_batch, "loop": {"best_val_bpb": None}})
     print0(f"saved SFT model at step {step} in {time.time() - t_save:.1f}s | training time {train_seconds / 60:.1f} min")
     runlog.log("end", step, train_minutes=train_seconds / 60,
                peak_memory_gib=torch.cuda.max_memory_allocated() / 2**30 if is_cuda else None)
