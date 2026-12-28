@@ -36,3 +36,6 @@ hf_datasets/
 
 # --- Browser release folders (scripts/export_web.py) ---
 web_export/
+
+# --- local Claude Code settings ---
+.claude/
