@@ -5,6 +5,10 @@ pretraining → supervised fine-tuning → reinforcement learning, on a single 8
 
 Trained in December 2026 for about $160 of cloud GPU time. The final model is the RL checkpoint.
 
+**Try it in your browser:** https://ash-lm.vercel.app runs the final model on your own GPU with
+WebGPU (desktop Chrome, Edge or Safari). The weights download once (3.4 GB) and stay on your device;
+nothing you type leaves it. The app is in [`web/`](web/).
+
 **Models on Hugging Face:** [justanurag/ashLM](https://huggingface.co/justanurag/ashLM) (final, after RL) ·
 [justanurag/ashLM-sft](https://huggingface.co/justanurag/ashLM-sft) (instruct) ·
 [justanurag/ashLM-base](https://huggingface.co/justanurag/ashLM-base) (pretrained only)
