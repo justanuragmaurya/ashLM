@@ -41,6 +41,7 @@ image = (
     .uv_sync(uv_project_dir=str(PROJECT_DIR))
     .env({
         "ASHLM_BASE_DIR": f"{VOLUME_MOUNT}/ashlm",  # the one setting that points our code at the Volume
+        "HF_HOME": f"{VOLUME_MOUNT}/hf",  # Hugging Face datasets cache: download SmolTalk/MMLU/... once
         "PYTHONUNBUFFERED": "1",  # print immediately, so logs stream live
         "OMP_NUM_THREADS": "1",  # 8 training processes share the CPUs; don't oversubscribe them
     })
@@ -135,3 +136,30 @@ def pretrain(args: str = "--depth 26 --run d26"):
     with PeriodicCommit():
         run([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=8",
              "-m", "scripts.pretrain", *shlex.split(args)], job="pretrain")
+
+
+def torchrun(script: str, args: str, job: str) -> None:
+    run([sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc_per_node=8",
+         "-m", script, *shlex.split(args)], job=job)
+
+
+@app.function(image=image, volumes={VOLUME_MOUNT: volume}, cpu=8, memory=32768, timeout=60 * 60)
+def prepare_sft():
+    """CPU only: download and cache the SFT/eval datasets on the Volume, so 8 GPUs never wait on downloads."""
+    with PeriodicCommit():
+        run([sys.executable, "-m", "scripts.sft", "--prepare-only"], job="prepare_sft")
+
+
+@app.function(image=image, gpu="H100:8", volumes={VOLUME_MOUNT: volume},
+              secrets=[modal.Secret.from_name("wandb")], timeout=3 * 60 * 60)
+def sft(args: str = "--run sft"):
+    """8xH100 supervised fine-tuning of the pretrained model (checkpoints/base -> checkpoints/sft)."""
+    with PeriodicCommit():
+        torchrun("scripts.sft", args, job="sft")
+
+
+@app.function(image=image, gpu="H100:8", volumes={VOLUME_MOUNT: volume}, timeout=2 * 60 * 60)
+def chat_eval(args: str = "--stage sft --tag d26"):
+    """8xH100 benchmark run (ARC, MMLU, GSM8K, spelling) on a chat checkpoint."""
+    with PeriodicCommit():
+        torchrun("scripts.chat_eval", args, job="chat_eval")

@@ -44,15 +44,19 @@ def _replicated_param_ids(optim_state: dict) -> set[int]:
 
 def save(checkpoint_dir: str, step: int, model: torch.nn.Module, optimizer, meta: dict, rank: int,
          keep: int = 1) -> None:
-    """Called on EVERY rank. `model` must be the uncompiled model (clean parameter names)."""
+    """Called on EVERY rank. `model` must be the uncompiled model (clean parameter names).
+
+    optimizer=None saves only the model: for stages nobody will resume (SFT, RL), that halves the size.
+    """
     os.makedirs(checkpoint_dir, exist_ok=True)
     model_path, optim_path, meta_path = _paths(checkpoint_dir, step, rank)
 
-    optim_state = optimizer.state_dict()
-    if rank != 0:  # drop the replicated AdamW state: rank 0 has an identical copy
-        replicated = _replicated_param_ids(optim_state)
-        optim_state = {**optim_state, "state": {i: s for i, s in optim_state["state"].items() if i not in replicated}}
-    _atomic_save(optim_state, optim_path)
+    if optimizer is not None:
+        optim_state = optimizer.state_dict()
+        if rank != 0:  # drop the replicated AdamW state: rank 0 has an identical copy
+            replicated = _replicated_param_ids(optim_state)
+            optim_state = {**optim_state, "state": {i: s for i, s in optim_state["state"].items() if i not in replicated}}
+        _atomic_save(optim_state, optim_path)
     if rank == 0:
         _atomic_save(model.state_dict(), model_path)
 

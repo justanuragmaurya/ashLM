@@ -53,6 +53,9 @@ On any 8-GPU Linux machine (set `ASHLM_BASE_DIR` to a big disk):
 python -m scripts.download_data -n 230
 python -m scripts.train_tokenizer
 torchrun --standalone --nproc_per_node=8 -m scripts.pretrain --depth 26 --run d26
+python -m scripts.sft --prepare-only
+torchrun --standalone --nproc_per_node=8 -m scripts.sft --run sft
+torchrun --standalone --nproc_per_node=8 -m scripts.chat_eval --stage sft --tag d26
 ```
 
 On Modal (`modal_app.py` wraps the same commands; needs a Modal secret named `wandb`):
@@ -61,9 +64,18 @@ On Modal (`modal_app.py` wraps the same commands; needs a Modal secret named `wa
 uv run --with modal modal run modal_app.py::download_data --num-shards 230
 uv run --with modal modal run modal_app.py::train_tokenizer
 uv run --with modal modal run --detach modal_app.py::pretrain --args "--depth 26 --run d26"
+uv run --with modal modal run modal_app.py::prepare_sft
+uv run --with modal modal run --detach modal_app.py::sft
+uv run --with modal modal run modal_app.py::chat_eval
 ```
 
 Re-running the pretrain command resumes from the newest complete checkpoint.
+
+Chat with a downloaded model on your own machine (`checkpoints/sft/d26` and `tokenizer/` in this folder):
+
+```bash
+ASHLM_BASE_DIR=. uv run python -m scripts.chat_cli
+```
 
 ## Run records (no W&B needed)
 
