@@ -34,6 +34,18 @@ Full test sets, greedy decoding (the model always picks its most likely word):
 RL lifted GSM8K by 3.5 points (about 46 more problems solved) and left everything else
 where it was. On the multiple-choice tests random guessing scores 25%.
 
+### Compared with similar models
+
+![ashLM vs GPT-2 XL, TinyLlama and LLaMA-1 7B on MMLU, GSM8K and ARC-Challenge](docs/benchmarks.png)
+
+The other models' scores are their published numbers, so test setups differ (the setting is under
+each score). ashLM was tested zero-shot in chat format, its GSM8K score uses its calculator tool, and
+its fine-tuning included the ARC and MMLU training sets, which likely helps it on those two tests.
+Sources: GPT-2 XL and TinyLlama from the
+[Open LLM Leaderboard v1](https://huggingface.co/datasets/open-llm-leaderboard-old/results);
+LLaMA-1 from its [paper](https://arxiv.org/abs/2302.13971). The image is made from
+[`docs/linkedin/benchmarks.html`](docs/linkedin/benchmarks.html).
+
 ### Pretraining
 
 ![Pretraining loss](docs/pretrain_loss.png)

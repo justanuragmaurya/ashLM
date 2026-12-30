@@ -1,0 +1,90 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 675px; background: #ffffff; }
+  body {
+    font-family: -apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    color: #141414; padding: 0 56px 40px; -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; justify-content: center;
+  }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+  col.label { width: 236px; }
+  th, td { text-align: center; vertical-align: middle; border-bottom: 1px solid #e6e6e6; }
+  th { padding: 0 6px 16px; font-weight: 500; font-size: 19px; line-height: 1.2; vertical-align: bottom; }
+  th .sz { display: block; margin-top: 6px; font-size: 13px; font-weight: 400; color: #8c8c8c; }
+  td { height: 108px; }
+  td.label { text-align: left; padding-right: 12px; }
+  td.label .what { font-size: 16px; color: #141414; }
+  td.label .bench { font-size: 14px; color: #8c8c8c; font-style: italic; margin-top: 3px; }
+  .s { font-size: 24px; font-weight: 500; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  .n { display: block; margin-top: 4px; font-size: 13px; color: #8c8c8c; }
+  tr:last-child td { border-bottom: none; }
+  /* the ashLM column: outlined, like a launch post's own-model column */
+  .me { border-left: 1.5px solid #4f5bd5; border-right: 1.5px solid #4f5bd5; }
+  th.me { border-top: 1.5px solid #4f5bd5; border-radius: 10px 10px 0 0; padding-top: 16px; font-weight: 650; }
+  tr:last-child td.me { border-bottom: 1.5px solid #4f5bd5; border-radius: 0 0 10px 10px; }
+  td.me .s { font-weight: 650; }
+  .foot { position: absolute; left: 56px; right: 56px; bottom: 30px; display: flex; justify-content: space-between;
+          font-size: 13px; color: #8c8c8c; }
+
+  /* square 1200x1200 version for LinkedIn: same table, scaled up */
+  html, body { height: 1200px; }
+  body { padding: 0 64px 56px; }
+  h1 { font-size: 40px; font-weight: 650; letter-spacing: -0.02em; margin-bottom: 72px; }
+  col.label { width: 250px; }
+  th { font-size: 24px; padding-bottom: 22px; }
+  th.me { padding-top: 22px; }
+  th .sz { font-size: 16px; margin-top: 8px; }
+  td { height: 190px; }
+  td.label .what { font-size: 21px; }
+  td.label .bench { font-size: 17px; margin-top: 5px; }
+  .s { font-size: 36px; }
+  .n { font-size: 16px; margin-top: 6px; }
+  .foot { left: 64px; right: 64px; bottom: 48px; font-size: 16px; }
+</style>
+</head>
+<body>
+  <h1>ashLM vs. similar small models</h1>
+  <table>
+    <colgroup><col class="label"><col><col><col><col></colgroup>
+    <thead>
+      <tr>
+        <th></th>
+        <th class="me">ashLM<span class="sz">1.7B · 7.35B tokens</span></th>
+        <th>GPT-2 XL<span class="sz">1.5B</span></th>
+        <th>TinyLlama<span class="sz">1.1B · 3T tokens</span></th>
+        <th>LLaMA-1 7B<span class="sz">7B · 1T tokens</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="label"><div class="what">General knowledge</div><div class="bench">MMLU</div></td>
+        <td class="me"><span class="s">37.8%</span><span class="n">0-shot</span></td>
+        <td><span class="s">26.5%</span><span class="n">5-shot</span></td>
+        <td><span class="s">26.0%</span><span class="n">5-shot</span></td>
+        <td><span class="s">35.1%</span><span class="n">5-shot</span></td>
+      </tr>
+      <tr>
+        <td class="label"><div class="what">Grade school math</div><div class="bench">GSM8K</div></td>
+        <td class="me"><span class="s">17.4%</span><span class="n">0-shot, calculator</span></td>
+        <td><span class="s">1.3%</span><span class="n">5-shot</span></td>
+        <td><span class="s">1.4%</span><span class="n">5-shot</span></td>
+        <td><span class="s">11.0%</span><span class="n">8-shot</span></td>
+      </tr>
+      <tr>
+        <td class="label"><div class="what">Science reasoning</div><div class="bench">ARC-Challenge</div></td>
+        <td class="me"><span class="s">53.2%</span><span class="n">0-shot</span></td>
+        <td><span class="s">30.3%</span><span class="n">25-shot</span></td>
+        <td><span class="s">33.9%</span><span class="n">25-shot</span></td>
+        <td><span class="s">47.6%</span><span class="n">0-shot</span></td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="foot">
+    <span>Other models: published scores.</span>
+    <span>llm.anuragmaurya.com</span>
+  </div>
+</body>
+</html>
